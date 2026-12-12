@@ -52,6 +52,40 @@ enum HandoverStatus {
   CANCELLED
 }
 
+enum DocumentScope {
+  CHURCH
+  DEPARTMENT
+  MINISTRY
+  DOCKET
+}
+
+enum DocumentVisibility {
+  PRIVATE
+  PUBLIC
+}
+
+enum DocumentStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+  REJECTED
+}
+
+enum DocumentVersionStatus {
+  ACTIVE
+  SUPERSEDED
+  QUARANTINED
+}
+
+enum DocumentAccessLevel {
+  VIEW
+  DOWNLOAD
+  EDIT
+  MANAGE
+}
+
 // --------------------------------------------------
 // USERS
 // --------------------------------------------------
@@ -64,12 +98,15 @@ model User {
   role         UserRole   @default(LEADERSHIP)
   status       UserStatus @default(ACTIVE)
 
-  appointments        LeadershipAppointment[] @relation("AppointmentHolder")
-  createdAppointments LeadershipAppointment[] @relation("AppointmentCreator")
-  auditLogs           AuditLog[]              @relation("AuditActor")
-  createdRegimes      ChurchRegime[]          @relation("RegimeCreator")
-  initiatedHandovers  FirstElderHandover[]    @relation("HandoverInitiator")
-  confirmedHandovers  FirstElderHandover[]    @relation("HandoverConfirmer")
+  appointments             LeadershipAppointment[] @relation("AppointmentHolder")
+  createdAppointments      LeadershipAppointment[] @relation("AppointmentCreator")
+  auditLogs                AuditLog[]              @relation("AuditActor")
+  createdRegimes           ChurchRegime[]          @relation("RegimeCreator")
+  initiatedHandovers       FirstElderHandover[]    @relation("HandoverInitiator")
+  confirmedHandovers       FirstElderHandover[]    @relation("HandoverConfirmer")
+  uploadedDocuments        Document[]              @relation("DocumentUploader")
+  documentAccess           DocumentAccessGrant[]   @relation("DocumentAccessUser")
+  uploadedDocumentVersions DocumentVersion[]
 
   sessions Session[]
 
@@ -93,6 +130,7 @@ model Department {
 
   ministries   Ministry[]
   appointments LeadershipAppointment[]
+  documents    Document[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -115,6 +153,7 @@ model Ministry {
   department   Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
   appointments LeadershipAppointment[]
+  documents    Document[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -135,6 +174,7 @@ model Docket {
   isActive    Boolean @default(true)
 
   appointments LeadershipAppointment[]
+  documents    Document[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -298,4 +338,108 @@ model Session {
 
   @@index([userId, expiresAt])
   @@index([revokedAt, expiresAt])
+}
+
+// --------------------------------------------------
+// DOCUMENT MANAGEMENT
+// --------------------------------------------------
+
+model Document {
+  id String @id @default(cuid())
+
+  title       String
+  description String?
+  category    String?
+
+  scope      DocumentScope
+  visibility DocumentVisibility @default(PRIVATE)
+  status     DocumentStatus     @default(DRAFT)
+
+  uploaderId String
+  uploader   User   @relation("DocumentUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  ministryId String?
+  ministry   Ministry? @relation(fields: [ministryId], references: [id], onDelete: Restrict)
+
+  docketId String?
+  docket   Docket? @relation(fields: [docketId], references: [id], onDelete: Restrict)
+
+  versions     DocumentVersion[]
+  accessGrants DocumentAccessGrant[]
+
+  currentVersionId String? @unique
+
+  currentVersion DocumentVersion? @relation("CurrentDocumentVersion", fields: [id, currentVersionId], references: [documentId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  publishedAt DateTime?
+  archivedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([scope, status])
+  @@index([visibility, status])
+  @@index([uploaderId, createdAt])
+  @@index([departmentId])
+  @@index([ministryId])
+  @@index([docketId])
+  @@index([createdAt])
+}
+
+// --------------------------------------------------
+// DOCUMENT VERSIONS
+// --------------------------------------------------
+
+model DocumentVersion {
+  id String @id @default(cuid())
+
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  versionNumber Int
+
+  originalFileName String
+  storageKey       String  @unique
+  mimeType         String
+  fileSize         BigInt
+  checksum         String?
+
+  status DocumentVersionStatus @default(ACTIVE)
+
+  uploadedById String
+  uploadedBy   User   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  currentForDocuments Document[] @relation("CurrentDocumentVersion")
+
+  createdAt DateTime @default(now())
+
+  @@unique([documentId, versionNumber])
+  @@unique([documentId, id])
+  @@index([documentId, status])
+  @@index([uploadedById, createdAt])
+}
+
+// --------------------------------------------------
+// DOCUMENT ACCESS GRANTS
+// --------------------------------------------------
+
+model DocumentAccessGrant {
+  id String @id @default(cuid())
+
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation("DocumentAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  accessLevel DocumentAccessLevel @default(VIEW)
+
+  grantedAt DateTime  @default(now())
+  expiresAt DateTime?
+
+  @@unique([documentId, userId])
+  @@index([userId, expiresAt])
 }

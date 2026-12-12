@@ -8,7 +8,6 @@ import {
   Phone,
   Clock,
   Send,
-  MessageCircle,
   //Facebook,
   //Instagram,
   //Youtube,
@@ -145,7 +144,7 @@ export default function ContactPage() {
             </p>
 
             <h2 className="mt-3 text-3xl font-extrabold text-[#243B5A]">
-              Let's Talk
+              Let&apos;s Talk
             </h2>
 
             <p className="mt-4 leading-7 text-slate-600">
