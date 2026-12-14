@@ -3,6 +3,10 @@ import "server-only";
 
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
+import { connection } from "next/server";
+
+import { getCurrentSession } from "@/lib/auth/current-session";
+import { authorizePortalAccess } from "@/server/services/authorization.service";
 
 import {
   getLocalStorageFilePath,
@@ -10,7 +14,29 @@ import {
 } from "@/server/storage/local-storage.provider";
 
 export const GET = async (request: Request) => {
+  await connection();
+
   try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return Response.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
+    const authorization = await authorizePortalAccess(
+      session.user.id
+    );
+
+    if (!authorization.allowed || authorization.transitionOnly) {
+      return Response.json(
+        { error: "You are not authorized to access portal documents." },
+        { status: 403 }
+      );
+    }
+
     const url = new URL(request.url);
 
     const storageKey = url.searchParams.get("key");
@@ -45,7 +71,6 @@ export const GET = async (request: Request) => {
     }
 
     const filePath = getLocalStorageFilePath(storageKey);
-
     const fileStream = createReadStream(filePath);
 
     fileStream.on("error", () => {
@@ -63,7 +88,9 @@ export const GET = async (request: Request) => {
         "Content-Type": "application/octet-stream",
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("Document download failed:", error);
+
     return Response.json(
       { error: "Unable to retrieve the requested document." },
       { status: 404 }
