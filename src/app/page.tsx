@@ -9,8 +9,7 @@ import {
   Heart,
   Play,
   ArrowRight,
-  MapPin,
-  Menu,
+
 } from "lucide-react";
 
 const features = [
@@ -94,7 +93,7 @@ export default function Home() {
             </h1>
 
             <p className="mt-6 max-w-xl text-lg leading-8 text-slate-100 md:text-xl">
-              A vibrant church community committed to sharing God's love,
+              A vibrant church community committed to sharing God&apos;s love,
               building faith and transforming communities.
             </p>
 
@@ -312,7 +311,7 @@ export default function Home() {
 
           <div className="grid gap-8 md:grid-cols-2">
 
-            {/* Chaplain's Message */}
+            {/* Chaplain&apos;s Message */}
             <article className="overflow-hidden rounded-2xl bg-white shadow-md">
               <div className="flex flex-col sm:flex-row">
                 <div className="h-72 w-full shrink-0 sm:h-auto sm:w-2/5">
@@ -325,7 +324,7 @@ export default function Home() {
 
                 <div className="flex flex-1 flex-col justify-center p-7">
                   <p className="text-sm font-semibold uppercase tracking-wider text-[#D99B16]">
-                    Chaplain's Message
+                    Chaplain&apos;s Message
                   </p>
                   <h3 className="mt-2 text-2xl font-bold text-[#243B5A]">
                     A Message from Our Chaplain
@@ -342,7 +341,7 @@ export default function Home() {
               </div>
             </article>
 
-            {/* First Elder's Message */}
+            {/* First Elder&apos;s Message */}
             <article className="overflow-hidden rounded-2xl bg-white shadow-md">
               <div className="flex flex-col sm:flex-row">
                 <div className="h-72 w-full shrink-0 sm:h-auto sm:w-2/5">
@@ -355,7 +354,7 @@ export default function Home() {
 
                 <div className="flex flex-1 flex-col justify-center p-7">
                   <p className="text-sm font-semibold uppercase tracking-wider text-[#D99B16]">
-                    First Elder's Message
+                    First Elder&apos;s Message
                   </p>
                   <h3 className="mt-2 text-2xl font-bold text-[#243B5A]">
                     A Message from Our First Elder

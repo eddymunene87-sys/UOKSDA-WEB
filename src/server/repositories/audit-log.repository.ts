@@ -2,11 +2,13 @@
 import "server-only";
 
 import { prisma } from "@/lib/db/prisma";
-import type { Prisma } from "../../../generated/prisma/client";
+import type {
+  Prisma,
+} from "../../../generated/prisma/client";
 
 export const auditLogRepository = {
   /**
-   * Create an audit log entry.
+   * Create an audit log entry using the main Prisma client.
    */
   create(data: {
     actorId?: string;
@@ -18,15 +20,27 @@ export const auditLogRepository = {
     userAgent?: string;
   }) {
     return prisma.auditLog.create({
-      data: {
-        actorId: data.actorId,
-        action: data.action,
-        entityType: data.entityType,
-        entityId: data.entityId,
-        details: data.details,
-        ipAddress: data.ipAddress,
-        userAgent: data.userAgent,
-      },
+      data,
+    });
+  },
+
+  /**
+   * Create an audit log entry within an existing transaction.
+   */
+  createInTransaction(
+    tx: Prisma.TransactionClient,
+    data: {
+      actorId?: string;
+      action: string;
+      entityType: string;
+      entityId?: string;
+      details: Prisma.InputJsonValue;
+      ipAddress?: string;
+      userAgent?: string;
+    }
+  ) {
+    return tx.auditLog.create({
+      data,
     });
   },
 

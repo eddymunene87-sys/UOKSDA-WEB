@@ -5,7 +5,6 @@ import {
   Eye,
   Church,
   MapPin,
-  Users,
   ArrowRight,
 } from "lucide-react";
 
