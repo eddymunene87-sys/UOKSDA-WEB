@@ -6,6 +6,7 @@ import { sessionService } from "@/server/services/session.service";
 import { auditLogService } from "@/server/services/audit-log.service";
 import { verifyPassword } from "@/server/services/password.service";
 import { loginRateLimitService } from "@/server/services/login-rate-limit.service";
+import { AppError } from "@/server/errors/app-error";
 
 const DUMMY_HASH = [
   "scrypt",
@@ -73,10 +74,38 @@ export const authService = {
     // The independent IP counter is deliberately retained.
     await loginRateLimitService.resetEmail(email, metadata.ipAddress);
 
-    const created = await sessionService.createSession(
-      user.id,
-      metadata
-    );
+    let created: Awaited<ReturnType<typeof sessionService.createSession>>;
+
+    try {
+      created = await sessionService.createSession(user.id, metadata, {
+        expectedPasswordHash: user.passwordHash,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof AppError) ||
+        ![
+          "CREDENTIALS_CHANGED_DURING_LOGIN",
+          "USER_NOT_ACTIVE",
+        ].includes(error.code)
+      ) {
+        throw error;
+      }
+
+      await loginRateLimitService.recordFailure(
+        normalizedEmail,
+        metadata.ipAddress
+      );
+      await auditLogService.recordActivity({
+        action: "LOGIN_FAILED",
+        entityType: "AUTHENTICATION",
+        details: {
+          reason: error.code,
+        },
+        ipAddress: metadata.ipAddress,
+        userAgent: metadata.userAgent,
+      });
+      return null;
+    }
 
     try {
       await auditLogService.recordActivity({

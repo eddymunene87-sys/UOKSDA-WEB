@@ -384,6 +384,92 @@ async function performDocumentAction(
 }
 
 export const documentService = {
+  async getPendingApprovalCountForLeader(actorId: string) {
+    const actor = await getActiveActor(actorId);
+    if (actor.role !== UserRole.LEADERSHIP) {
+      throw new AppError(
+        "Leadership access is required for this activity summary.",
+        403,
+        "LEADERSHIP_ACCOUNT_REQUIRED"
+      );
+    }
+
+    const now = new Date();
+    const appointments = await prisma.leadershipAppointment.findMany({
+      where: {
+        userId: actorId,
+        status: AppointmentStatus.ACTIVE,
+        startsAt: { lte: now },
+        termEndsAt: { gte: now },
+      },
+      select: {
+        positionTitle: true,
+        scope: true,
+        departmentId: true,
+        ministryId: true,
+        docketId: true,
+      },
+    });
+
+    const scopeFilters = appointments.flatMap((appointment) => {
+      const candidates: Array<{
+        scope: DocumentScope;
+        departmentId: string | null;
+        ministryId: string | null;
+        docketId: string | null;
+      }> = [
+        {
+          scope: DocumentScope.CHURCH,
+          departmentId: null,
+          ministryId: null,
+          docketId: null,
+        },
+        {
+          scope: DocumentScope.DEPARTMENT,
+          departmentId: appointment.departmentId,
+          ministryId: null,
+          docketId: null,
+        },
+        {
+          scope: DocumentScope.MINISTRY,
+          departmentId: null,
+          ministryId: appointment.ministryId,
+          docketId: null,
+        },
+        {
+          scope: DocumentScope.DOCKET,
+          departmentId: null,
+          ministryId: null,
+          docketId: appointment.docketId,
+        },
+      ];
+
+      return candidates
+        .filter((documentScope) =>
+          matchesAppointmentScope(appointment, documentScope)
+        )
+        .map((documentScope) => ({
+          scope: documentScope.scope,
+          departmentId: documentScope.departmentId,
+          ministryId: documentScope.ministryId,
+          docketId: documentScope.docketId,
+        }));
+    });
+
+    if (scopeFilters.length === 0) return 0;
+
+    return prisma.document.count({
+      where: {
+        status: DocumentStatus.PENDING_APPROVAL,
+        uploaderId: { not: actorId },
+        currentVersion: {
+          is: { status: DocumentVersionStatus.ACTIVE },
+        },
+        OR: scopeFilters,
+      },
+    });
+  },
+
   async createDocument(input: CreateDocumentInput, actorId: string) {
     const actor = await getActiveActor(actorId);
 
