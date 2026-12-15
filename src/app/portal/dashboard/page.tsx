@@ -2,6 +2,7 @@
 import { requirePortalAccess } from "@/server/services/portal-access.service";
 import { getSystemOverview } from "@/server/services/system-overview.service";
 import { documentService } from "@/server/services/document.service";
+import { publicContentService } from "@/server/services/public-content.service";
 import AccountProfileCard from "@/components/portal/AccountProfileCard";
 
 export const instant = false;
@@ -22,6 +23,111 @@ function formatDate(date: Date) {
     dateStyle: "medium",
     timeZone: "Africa/Nairobi",
   }).format(date);
+}
+
+function PortalContentOverview({
+  overview,
+}: {
+  overview: Awaited<
+    ReturnType<typeof publicContentService.getPortalOverview>
+  >;
+}) {
+  return (
+    <section className="space-y-5">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <h2 className="text-xl font-bold text-[#243B5A]">
+            Public content overview
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Updates appear publicly only after approval.
+          </p>
+        </div>
+        <a
+          href="/portal/dashboard/content"
+          className="w-fit rounded-full bg-[#243B5A] px-5 py-2.5 text-sm font-semibold text-white"
+        >
+          Manage public content
+        </a>
+      </div>
+
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        {[
+          {
+            label: "Published news and announcements",
+            value: overview.publishedNewsAndAnnouncements,
+          },
+          {
+            label: "Upcoming public events",
+            value: overview.upcomingEvents,
+          },
+          ...(overview.canReview
+            ? [
+                {
+                  label: "Awaiting content review",
+                  value: overview.pendingApprovalCount ?? 0,
+                },
+              ]
+            : []),
+        ].map((item) => (
+          <article
+            key={item.label}
+            className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+          >
+            <p className="text-sm text-slate-500">{item.label}</p>
+            <p className="mt-3 text-3xl font-bold text-[#243B5A]">
+              {item.value}
+            </p>
+          </article>
+        ))}
+      </div>
+
+      <article className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+        <h2 className="text-lg font-bold text-[#243B5A]">
+          Recent news and events sent to the public
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Sender attribution is visible only inside the leadership portal.
+        </p>
+
+        <div className="mt-5 divide-y divide-slate-100">
+          {overview.recentPublished.map((item) => (
+            <article key={item.id} className="py-4 first:pt-0 last:pb-0">
+              <div className="flex flex-col justify-between gap-2 sm:flex-row">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#D99B16]">
+                    {formatLabel(item.type)}
+                  </p>
+                  <h3 className="mt-1 font-semibold text-[#243B5A]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {item.summary}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    Sent by {item.reviewer?.fullName ?? "System"}
+                  </p>
+                </div>
+                {item.publishedAt && (
+                  <time className="text-xs text-slate-500">
+                    {new Intl.DateTimeFormat("en-KE", {
+                      dateStyle: "medium",
+                      timeZone: "Africa/Nairobi",
+                    }).format(item.publishedAt)}
+                  </time>
+                )}
+              </div>
+            </article>
+          ))}
+          {overview.recentPublished.length === 0 && (
+            <p className="py-4 text-sm text-slate-500">
+              There are no public news items or events yet.
+            </p>
+          )}
+        </div>
+      </article>
+    </section>
+  );
 }
 
 export default async function DashboardPage() {
@@ -65,12 +171,16 @@ export default async function DashboardPage() {
     );
   }
 
-  const systemOverview = authorization.isSystemAdministrator
-    ? await getSystemOverview()
-    : null;
-  const pendingApprovalCount = authorization.isSystemAdministrator
-    ? null
-    : await documentService.getPendingApprovalCountForLeader(session.user.id);
+  const [systemOverview, pendingApprovalCount, publicContentOverview] =
+    await Promise.all([
+      authorization.isSystemAdministrator
+        ? getSystemOverview()
+        : Promise.resolve(null),
+      authorization.isSystemAdministrator
+        ? Promise.resolve(null)
+        : documentService.getPendingApprovalCountForLeader(session.user.id),
+      publicContentService.getPortalOverview(session.user.id),
+    ]);
 
   return (
     <div className="space-y-8">
@@ -106,6 +216,8 @@ export default async function DashboardPage() {
           </p>
         </div>
       </section>
+
+      <PortalContentOverview overview={publicContentOverview} />
 
       {authorization.isSystemAdministrator ? (
         systemOverview ? (

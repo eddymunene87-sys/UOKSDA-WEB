@@ -47,6 +47,7 @@ export default function PortalShell({
     ? [
           { label: "Dashboard overview", href: "/portal/dashboard#overview" },
           { label: "User accounts", href: "/portal/dashboard/users" },
+        { label: "Public content", href: "/portal/dashboard/content" },
           { label: "Account details", href: "/portal/dashboard#account" },
       ]
     : isFirstElder
@@ -54,6 +55,7 @@ export default function PortalShell({
             { label: "Dashboard overview", href: "/portal/dashboard#overview" },
             { label: "Church leadership", href: "/portal/dashboard#responsibilities" },
             { label: "My appointments", href: "/portal/dashboard#appointments" },
+            { label: "Public content", href: "/portal/dashboard/content" },
             { label: "Account details", href: "/portal/dashboard#account" },
         ]
       : [
@@ -72,6 +74,7 @@ export default function PortalShell({
               href: "/portal/dashboard#responsibilities",
             })),
             { label: "My appointments", href: "/portal/dashboard#appointments" },
+            { label: "Public content", href: "/portal/dashboard/content" },
             { label: "Account details", href: "/portal/dashboard#account" },
         ];
 

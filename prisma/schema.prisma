@@ -86,6 +86,19 @@ enum DocumentAccessLevel {
   MANAGE
 }
 
+enum PublicContentType {
+  NEWS
+  ANNOUNCEMENT
+  EVENT
+}
+
+enum PublicContentStatus {
+  PENDING_APPROVAL
+  PUBLISHED
+  REJECTED
+  ARCHIVED
+}
+
 // --------------------------------------------------
 // USERS
 // --------------------------------------------------
@@ -107,7 +120,9 @@ model User {
   uploadedDocuments        Document[]              @relation("DocumentUploader")
   documentAccess           DocumentAccessGrant[]   @relation("DocumentAccessUser")
   uploadedDocumentVersions DocumentVersion[]
-  passwordResetTokens PasswordResetToken[]
+  passwordResetTokens      PasswordResetToken[]
+  submittedPublicContent   PublicContent[]         @relation("PublicContentSubmitter")
+  reviewedPublicContent    PublicContent[]         @relation("PublicContentReviewer")
 
   sessions Session[]
 
@@ -391,6 +406,43 @@ model Document {
 }
 
 // --------------------------------------------------
+// PUBLIC NEWS AND EVENTS
+// --------------------------------------------------
+
+model PublicContent {
+  id String @id @default(cuid())
+
+  type   PublicContentType
+  status PublicContentStatus @default(PENDING_APPROVAL)
+
+  title         String
+  summary       String
+  body          String    @db.Text
+  eventStartsAt DateTime?
+  eventEndsAt   DateTime?
+  eventLocation String?
+
+  submitterId String
+  submitter   User   @relation("PublicContentSubmitter", fields: [submitterId], references: [id], onDelete: Restrict)
+
+  reviewerId String?
+  reviewer   User?   @relation("PublicContentReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  submittedAt DateTime  @default(now())
+  reviewedAt  DateTime?
+  reviewNote  String?
+  publishedAt DateTime?
+  archivedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, type, publishedAt])
+  @@index([submitterId, createdAt])
+  @@index([reviewerId, reviewedAt])
+}
+
+// --------------------------------------------------
 // DOCUMENT VERSIONS
 // --------------------------------------------------
 
@@ -455,7 +507,6 @@ model LoginRateLimit {
   @@index([blockedUntil])
   @@index([updatedAt])
 }
-
 
 model PasswordResetToken {
   id String @id @default(cuid())

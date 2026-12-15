@@ -112,6 +112,7 @@ async function main() {
       { sessionService },
       { authService },
       { documentService },
+      { publicContentService },
     ] = await Promise.all([
       import("../src/lib/db/prisma"),
       import("../src/server/services/password.service"),
@@ -120,6 +121,7 @@ async function main() {
       import("../src/server/services/session.service"),
       import("../src/server/services/auth.service"),
       import("../src/server/services/document.service"),
+      import("../src/server/services/public-content.service"),
     ]);
     prisma = db.prisma;
     const port = await getAvailablePort();
@@ -269,6 +271,26 @@ async function main() {
         appointedById: admin.id,
       },
     });
+    const firstElder = await userManagementService.createLeadershipAccount(
+      admin.id,
+      {
+        fullName: "Phase 5 Test First Elder",
+        email: `first-elder-${randomUUID()}@phase5.test`,
+        password: initialPassword,
+      },
+      actor
+    );
+    await prisma.leadershipAppointment.create({
+      data: {
+        userId: firstElder.id,
+        positionTitle: "First Elder",
+        scope: "CHURCH",
+        status: "ACTIVE",
+        startsAt: new Date(Date.now() - 86_400_000),
+        termEndsAt: new Date(Date.now() + 86_400_000),
+        appointedById: admin.id,
+      },
+    });
 
     async function createPendingDocument(
       title: string,
@@ -334,6 +356,201 @@ async function main() {
     assert.equal(
       await documentService.getPendingApprovalCountForLeader(scopedLeader.id),
       1
+    );
+
+    const newsSubmission = await publicContentService.submitForApproval(
+      scopedLeader.id,
+      {
+        type: "NEWS",
+        title: "Phase 5 public news test",
+        summary: "A public news summary for the integration test.",
+        body: "This news item is held private until an authorized reviewer approves it.",
+      },
+      actor
+    );
+    assert.equal(newsSubmission.status, "PENDING_APPROVAL");
+    const publicContentBeforeApproval =
+      await publicContentService.getPublishedPublicContent([
+        "NEWS",
+        "ANNOUNCEMENT",
+      ]);
+    assert.ok(
+      !publicContentBeforeApproval.some(
+        (content) => content.id === newsSubmission.id
+      )
+    );
+    await expectAppError(
+      publicContentService.review(
+        scopedLeader.id,
+        newsSubmission.id,
+        { action: "PUBLISH" },
+        actor
+      ),
+      "PUBLIC_CONTENT_REVIEW_FORBIDDEN"
+    );
+
+    const administratorSubmission =
+      await publicContentService.submitForApproval(
+        admin.id,
+        {
+          type: "NEWS",
+          title: "Phase 5 administrator own submission",
+          summary: "An administrator-authored update awaiting review.",
+          body: "A reviewer other than its submitter must approve this news.",
+        },
+        actor
+      );
+    await expectAppError(
+      publicContentService.review(
+        admin.id,
+        administratorSubmission.id,
+        { action: "PUBLISH" },
+        actor
+      ),
+      "SELF_APPROVAL_FORBIDDEN"
+    );
+
+    const publishedNews = await publicContentService.review(
+      admin.id,
+      newsSubmission.id,
+      { action: "PUBLISH" },
+      actor
+    );
+    assert.equal(publishedNews.status, "PUBLISHED");
+    assert.equal(publishedNews.reviewer?.fullName, "Phase 5 Test Administrator");
+
+    const eventStartsAt = new Date(Date.now() + 86_400_000);
+    const eventSubmission = await publicContentService.submitForApproval(
+      scopedLeader.id,
+      {
+        type: "EVENT",
+        title: "Phase 5 public event test",
+        summary: "A public event summary for the integration test.",
+        body: "This event is publicly visible only after reviewer approval.",
+        eventStartsAt: eventStartsAt.toISOString(),
+        eventLocation: "Phase 5 test venue",
+      },
+      actor
+    );
+    const publishedEvent = await publicContentService.review(
+      firstElder.id,
+      eventSubmission.id,
+      { action: "PUBLISH" },
+      actor
+    );
+    assert.equal(
+      publishedEvent.reviewer?.fullName,
+      "Phase 5 Test First Elder"
+    );
+
+    const rejectedSubmission = await publicContentService.submitForApproval(
+      scopedLeader.id,
+      {
+        type: "ANNOUNCEMENT",
+        title: "Phase 5 rejected content test",
+        summary: "An announcement that should never become public.",
+        body: "This item is rejected and must remain hidden from public pages.",
+      },
+      actor
+    );
+    await publicContentService.review(
+      admin.id,
+      rejectedSubmission.id,
+      { action: "REJECT", reason: "Please correct the details." },
+      actor
+    );
+
+    const publicAnnouncements =
+      await publicContentService.getPublishedPublicContent([
+        "NEWS",
+        "ANNOUNCEMENT",
+      ]);
+    assert.ok(
+      publicAnnouncements.some((content) => content.id === publishedNews.id)
+    );
+    assert.ok(
+      publicAnnouncements.every(
+        (content) =>
+          !("submitter" in content) &&
+          !("reviewer" in content) &&
+          !("submitterId" in content) &&
+          !("reviewerId" in content)
+      )
+    );
+    assert.ok(
+      !publicAnnouncements.some(
+        (content) => content.id === rejectedSubmission.id
+      )
+    );
+    const publicEvents =
+      await publicContentService.getPublishedPublicContent(
+        ["EVENT"],
+        { upcomingEventsOnly: true }
+      );
+    assert.ok(publicEvents.some((content) => content.id === eventSubmission.id));
+    assert.ok(
+      publicEvents.every(
+        (content) =>
+          !("submitter" in content) &&
+          !("reviewer" in content) &&
+          !("submitterId" in content) &&
+          !("reviewerId" in content)
+      )
+    );
+    const portalContentOverview =
+      await publicContentService.getPortalOverview(scopedLeader.id);
+    assert.equal(portalContentOverview.publishedNewsAndAnnouncements, 1);
+    assert.equal(portalContentOverview.upcomingEvents, 1);
+    assert.ok(
+      portalContentOverview.recentPublished.some(
+        (content) =>
+          content.type === "NEWS" &&
+          content.reviewer?.fullName === "Phase 5 Test Administrator"
+      )
+    );
+    assert.equal(portalContentOverview.pendingApprovalCount, null);
+    const firstElderContentOverview =
+      await publicContentService.getPortalOverview(firstElder.id);
+    assert.equal(firstElderContentOverview.canReview, true);
+
+    await publicContentService.review(
+      admin.id,
+      eventSubmission.id,
+      { action: "ARCHIVE" },
+      actor
+    );
+    const publicEventsAfterArchive =
+      await publicContentService.getPublishedPublicContent(
+        ["EVENT"],
+        { upcomingEventsOnly: true }
+      );
+    assert.ok(
+      !publicEventsAfterArchive.some(
+        (content) => content.id === eventSubmission.id
+      )
+    );
+
+    const contentAuditActions = await prisma.auditLog.findMany({
+      where: {
+        entityType: "PUBLIC_CONTENT",
+        entityId: {
+          in: [
+            newsSubmission.id,
+            eventSubmission.id,
+            rejectedSubmission.id,
+          ],
+        },
+      },
+      select: { action: true },
+    });
+    assert.deepEqual(
+      new Set(contentAuditActions.map(({ action }) => action)),
+      new Set([
+        "PUBLIC_CONTENT_SUBMITTED",
+        "PUBLIC_CONTENT_PUBLISHED",
+        "PUBLIC_CONTENT_REJECTED",
+        "PUBLIC_CONTENT_ARCHIVED",
+      ])
     );
 
     await expectAppError(
@@ -462,6 +679,148 @@ async function main() {
     const adminHeaders = {
       cookie: `uoksda_session=${administratorSession.token}`,
     };
+    const blockedContentSubmit = await fetch(
+      `${baseHttpUrl}/api/portal/content`,
+      {
+        method: "POST",
+        headers: {
+          ...adminHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          type: "NEWS",
+          title: "Blocked missing origin",
+          summary: "This request must be rejected without a same origin.",
+          body: "A cross-site request must not be able to submit public content.",
+        }),
+      }
+    );
+    assert.equal(blockedContentSubmit.status, 403);
+
+    const submittedHttpContent = await fetch(
+      `${baseHttpUrl}/api/portal/content`,
+      {
+        method: "POST",
+        headers: {
+          cookie: `uoksda_session=${leaderSession.token}`,
+          origin: baseHttpUrl,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          type: "NEWS",
+          title: "Phase 5 HTTP public news",
+          summary: "A public announcement from the authenticated portal.",
+          body: "This item should appear publicly only after review.",
+        }),
+      }
+    );
+    const submittedHttpContentBody = await submittedHttpContent.text();
+    assert.equal(
+      submittedHttpContent.status,
+      201,
+      `Content submission returned ${submittedHttpContent.status}: ${submittedHttpContentBody}`
+    );
+    const submittedHttpContentResult = JSON.parse(
+      submittedHttpContentBody
+    ) as {
+      data: { id: string; status: string };
+    };
+    assert.equal(submittedHttpContentResult.data.status, "PENDING_APPROVAL");
+
+    const leaderReviewAttempt = await fetch(
+      `${baseHttpUrl}/api/portal/content/${submittedHttpContentResult.data.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: `uoksda_session=${leaderSession.token}`,
+          origin: baseHttpUrl,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "PUBLISH" }),
+      }
+    );
+    assert.equal(leaderReviewAttempt.status, 403);
+
+    const pendingContentPage = await fetch(
+      `${baseHttpUrl}/portal/dashboard/content`,
+      { headers: adminHeaders }
+    );
+    assert.equal(pendingContentPage.status, 200);
+    const pendingContentHtml = await pendingContentPage.text();
+    assert.match(pendingContentHtml, /Phase 5 HTTP public news/);
+    assert.match(pendingContentHtml, /Phase 5 Scoped Leader/);
+
+    const publishedHttpContent = await fetch(
+      `${baseHttpUrl}/api/portal/content/${submittedHttpContentResult.data.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          ...adminHeaders,
+          origin: baseHttpUrl,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "PUBLISH" }),
+      }
+    );
+    assert.equal(publishedHttpContent.status, 200);
+
+    const publicAnnouncementsPage = await fetch(
+      `${baseHttpUrl}/announcements`
+    );
+    assert.equal(publicAnnouncementsPage.status, 200);
+    const publicAnnouncementsHtml = await publicAnnouncementsPage.text();
+    assert.match(publicAnnouncementsHtml, /Phase 5 HTTP public news/);
+    assert.doesNotMatch(
+      publicAnnouncementsHtml,
+      /Phase 5 Scoped Leader|Phase 5 Test Administrator/
+    );
+
+    const submittedHttpEvent = await fetch(
+      `${baseHttpUrl}/api/portal/content`,
+      {
+        method: "POST",
+        headers: {
+          cookie: `uoksda_session=${leaderSession.token}`,
+          origin: baseHttpUrl,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          type: "EVENT",
+          title: "Phase 5 HTTP public event",
+          summary: "A church event from the authenticated portal.",
+          body: "This event should appear on the public events page.",
+          eventStartsAt: new Date(Date.now() + 86_400_000).toISOString(),
+          eventLocation: "University of Kabianga",
+        }),
+      }
+    );
+    assert.equal(submittedHttpEvent.status, 201);
+    const submittedHttpEventResult = (await submittedHttpEvent.json()) as {
+      data: { id: string };
+    };
+    const publishedHttpEvent = await fetch(
+      `${baseHttpUrl}/api/portal/content/${submittedHttpEventResult.data.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          ...adminHeaders,
+          origin: baseHttpUrl,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ action: "PUBLISH" }),
+      }
+    );
+    assert.equal(publishedHttpEvent.status, 200);
+
+    const publicEventsPage = await fetch(`${baseHttpUrl}/events`);
+    assert.equal(publicEventsPage.status, 200);
+    const publicEventsHtml = await publicEventsPage.text();
+    assert.match(publicEventsHtml, /Phase 5 HTTP public event/);
+    assert.doesNotMatch(
+      publicEventsHtml,
+      /Phase 5 Scoped Leader|Phase 5 Test Administrator/
+    );
+
     const adminAccounts = await fetch(`${baseHttpUrl}/api/admin/users`, {
       headers: adminHeaders,
     });
@@ -606,6 +965,19 @@ async function main() {
         deniedPageHtml.includes("access-denied") ||
         deniedPageHtml.includes("404: This page could not be found.")
     );
+    const leaderContentPage = await fetch(
+      `${baseHttpUrl}/portal/dashboard/content`,
+      {
+        headers: {
+          cookie: `uoksda_session=${leaderSession.token}`,
+        },
+      }
+    );
+    assert.equal(leaderContentPage.status, 200);
+    assert.match(
+      await leaderContentPage.text(),
+      /Phase 5 HTTP public news/
+    );
 
     const adminManagementPage = await fetch(
       `${baseHttpUrl}/portal/dashboard/users`,
@@ -626,6 +998,13 @@ async function main() {
     assert.match(dashboardHtml, /Phase 5 Test Department/);
     assert.match(dashboardHtml, /Documents awaiting approval/);
     assert.doesNotMatch(dashboardHtml, /Phase 5 Out-of-Scope Approval/);
+    assert.match(
+      dashboardHtml,
+      /Recent news and events sent to the public/
+    );
+    assert.match(dashboardHtml, /Phase 5 public news test/);
+    assert.match(dashboardHtml, /Sent by/);
+    assert.match(dashboardHtml, /Phase 5 Test Administrator/);
 
     if (process.env.PHASE5_BROWSER_TEST === "1") {
       const doneFile = process.env.PHASE5_BROWSER_DONE_FILE;
@@ -655,7 +1034,7 @@ async function main() {
     }
 
     console.log(
-      "Phase 5 database and HTTP workflows passed: account lifecycle, password/session security, audit records, scoped approvals, protected APIs/pages, CSRF, and privilege-escalation checks."
+      "Phase 5 database and HTTP workflows passed: account lifecycle, password/session security, audit records, scoped approvals, public content review and privacy, protected APIs/pages, CSRF, and privilege-escalation checks."
     );
   } finally {
     if (server && server.exitCode === null) {
