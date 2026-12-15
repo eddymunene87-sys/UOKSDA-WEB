@@ -2,10 +2,10 @@ import "server-only";
 
 import {
   createHash,
-  createHmac,
   randomUUID,
-  timingSafeEqual,
 } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import {
   mkdir,
   rename,
@@ -27,20 +27,10 @@ import type {
   StorageUploadInput,
   StorageUploadResult,
 } from "./storage-provider";
-
-const MAX_DOWNLOAD_URL_SECONDS = 900;
-
-function getRequiredSecret(): string {
-  const secret = process.env.LOCAL_STORAGE_SIGNING_SECRET;
-
-  if (!secret || secret.length < 32) {
-    throw new Error(
-      "LOCAL_STORAGE_SIGNING_SECRET must contain at least 32 characters."
-    );
-  }
-
-  return secret;
-}
+import {
+  createProtectedDownloadUrl,
+  sanitizeDownloadFileName,
+} from "./download-link";
 
 function getStorageRoot(): string {
   const configuredPath = process.env.LOCAL_STORAGE_DIR;
@@ -84,75 +74,6 @@ function validateStorageKey(storageKey: string): string {
   }
 
   return target;
-}
-
-function sanitizeDownloadFileName(fileName: string): string {
-  const baseName = path.basename(fileName);
-
-  const sanitized = baseName
-    .replace(/[\r\n\t"]/g, "_")
-    .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
-    .trim();
-
-  return sanitized || "document";
-}
-
-function createSignature(
-  storageKey: string,
-  expiresAt: number,
-  downloadFileName: string,
-  secret: string
-): string {
-  const payload = `${storageKey}\n${expiresAt}\n${downloadFileName}`;
-
-  return createHmac("sha256", secret)
-    .update(payload)
-    .digest("hex");
-}
-
-/**
- * Used by the protected download route to validate a signed URL.
- */
-export function verifyLocalDownloadSignature(input: {
-  storageKey: string;
-  expiresAt: number;
-  downloadFileName: string;
-  signature: string;
-}): boolean {
-  if (
-    !Number.isSafeInteger(input.expiresAt) ||
-    input.expiresAt <= Math.floor(Date.now() / 1000)
-  ) {
-    return false;
-  }
-
-  try {
-    validateStorageKey(input.storageKey);
-
-    const expected = createSignature(
-      input.storageKey,
-      input.expiresAt,
-      sanitizeDownloadFileName(input.downloadFileName),
-      getRequiredSecret()
-    );
-
-    const expectedBuffer = Buffer.from(expected, "hex");
-    const suppliedBuffer = Buffer.from(input.signature, "hex");
-
-    return (
-      expectedBuffer.length === suppliedBuffer.length &&
-      timingSafeEqual(expectedBuffer, suppliedBuffer)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Used by the protected download route after signature verification.
- */
-export function getLocalStorageFilePath(storageKey: string): string {
-  return validateStorageKey(storageKey);
 }
 
 export class LocalStorageProvider implements StorageProvider {
@@ -210,7 +131,7 @@ export class LocalStorageProvider implements StorageProvider {
 
   async createDownloadUrl(
     storageKey: string,
-    options?: StorageDownloadOptions
+    options: StorageDownloadOptions
   ): Promise<string> {
     const targetPath = validateStorageKey(storageKey);
 
@@ -218,38 +139,29 @@ export class LocalStorageProvider implements StorageProvider {
       throw new Error("The requested document does not exist.");
     }
 
-    const requestedExpiry = options?.expiresInSeconds ?? 300;
-
-    const expiresInSeconds = Math.max(
-      1,
-      Math.min(
-        requestedExpiry,
-        MAX_DOWNLOAD_URL_SECONDS
-      )
-    );
-
-    const expiresAt =
-      Math.floor(Date.now() / 1000) + expiresInSeconds;
-
     const downloadFileName = sanitizeDownloadFileName(
-      options?.downloadFileName ?? path.basename(targetPath)
+      options.downloadFileName ?? path.basename(targetPath)
     );
-
-    const signature = createSignature(
-      storageKey,
-      expiresAt,
+    return createProtectedDownloadUrl(storageKey, {
+      ...options,
       downloadFileName,
-      getRequiredSecret()
-    );
-
-    const query = new URLSearchParams({
-      key: storageKey,
-      expires: String(expiresAt),
-      filename: downloadFileName,
-      signature,
     });
+  }
 
-    return `/api/documents/download?${query.toString()}`;
+  async downloadObject(storageKey: string) {
+    const targetPath = validateStorageKey(storageKey);
+    const fileStat = await stat(targetPath);
+
+    if (!fileStat.isFile()) {
+      throw new Error("The requested document is not a file.");
+    }
+
+    const stream = createReadStream(targetPath);
+
+    return {
+      body: Readable.toWeb(stream) as ReadableStream<Uint8Array>,
+      contentLength: fileStat.size,
+    };
   }
 
   async deleteObject(storageKey: string): Promise<void> {

@@ -9,14 +9,13 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-
 import type {
   StorageProvider,
   StorageUploadInput,
   StorageUploadResult,
   StorageDownloadOptions,
 } from "@/server/storage/storage-provider";
+import { createProtectedDownloadUrl } from "./download-link";
 
 function getRequiredEnv(name: string): string {
   const value = process.env[name];
@@ -49,8 +48,13 @@ function validateStorageKey(storageKey: string) {
   if (
     !storageKey ||
     storageKey.startsWith("/") ||
-    storageKey.includes("..") ||
-    storageKey.includes("\\")
+    storageKey.includes("\\") ||
+    storageKey.includes("\0") ||
+    storageKey.split("/").some(
+      (segment) =>
+        !segment || segment === "." || segment === ".."
+    ) ||
+    storageKey.split("/")[0] !== "documents"
   ) {
     throw new Error("Invalid storage key.");
   }
@@ -90,24 +94,35 @@ export class R2StorageProvider implements StorageProvider {
 
   async createDownloadUrl(
     storageKey: string,
-    options: StorageDownloadOptions = {}
+    options: StorageDownloadOptions
   ): Promise<string> {
     validateStorageKey(storageKey);
 
-    const command = new GetObjectCommand({
-      Bucket: getBucketName(),
-      Key: storageKey,
-      ResponseContentDisposition: options.downloadFileName
-        ? `attachment; filename="${options.downloadFileName.replace(/["\\\r\n]/g, "_")}"`
-        : "attachment",
-    });
+    if (!(await this.objectExists(storageKey))) {
+      throw new Error("The requested document does not exist.");
+    }
 
-    return getSignedUrl(this.client, command, {
-      expiresIn: Math.min(
-        Math.max(options.expiresInSeconds ?? 300, 1),
-        900
-      ),
-    });
+    return createProtectedDownloadUrl(storageKey, options);
+  }
+
+  async downloadObject(storageKey: string) {
+    validateStorageKey(storageKey);
+
+    const result = await this.client.send(
+      new GetObjectCommand({
+        Bucket: getBucketName(),
+        Key: storageKey,
+      })
+    );
+
+    if (!result.Body) {
+      throw new Error("The requested document has no content.");
+    }
+
+    return {
+      body: result.Body.transformToWebStream(),
+      contentLength: result.ContentLength,
+    };
   }
 
   async deleteObject(storageKey: string): Promise<void> {
