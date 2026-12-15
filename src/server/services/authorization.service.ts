@@ -13,6 +13,10 @@ export type PortalAuthorization = {
     departmentId: string | null;
     ministryId: string | null;
     docketId: string | null;
+    scopeName: string | null;
+    status: string;
+    startsAt: Date;
+    termEndsAt: Date;
   }>;
   reason: string;
 };
@@ -25,6 +29,10 @@ type AppointmentRecord = {
   departmentId: string | null;
   ministryId: string | null;
   docketId: string | null;
+  department: { name: string } | null;
+  ministry: { name: string } | null;
+  docket: { name: string } | null;
+  startsAt: Date;
   termEndsAt: Date;
   gracePeriodEndsAt: Date | null;
   regime: {
@@ -42,6 +50,14 @@ function toAuthorizedAppointment(appointment: AppointmentRecord) {
     departmentId: appointment.departmentId,
     ministryId: appointment.ministryId,
     docketId: appointment.docketId,
+    scopeName:
+      appointment.department?.name ??
+      appointment.ministry?.name ??
+      appointment.docket?.name ??
+      null,
+    status: appointment.status,
+    startsAt: appointment.startsAt,
+    termEndsAt: appointment.termEndsAt,
   };
 }
 
@@ -76,8 +92,12 @@ export async function authorizePortalAccess(
           departmentId: true,
           ministryId: true,
           docketId: true,
+          startsAt: true,
           termEndsAt: true,
           gracePeriodEndsAt: true,
+          department: { select: { name: true } },
+          ministry: { select: { name: true } },
+          docket: { select: { name: true } },
           regime: {
             select: {
               status: true,

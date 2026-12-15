@@ -1,12 +1,13 @@
 
 import "server-only";
 
+import { cache } from "react";
 import { redirect } from "next/navigation";
 
 import { getCurrentSession } from "@/lib/auth/current-session";
 import { authorizePortalAccess } from "@/server/services/authorization.service";
 
-export async function requirePortalAccess() {
+export const requirePortalAccess = cache(async function requirePortalAccess() {
   const session = await getCurrentSession();
 
   if (!session) {
@@ -23,4 +24,4 @@ export async function requirePortalAccess() {
     session,
     authorization,
   };
-}
+});

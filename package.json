@@ -14,6 +14,8 @@
     "test:nairobi": "tsx scripts/test-nairobi-date.mjs",
     "test:phase4-db": "node --conditions=react-server --import tsx scripts/test-phase4-db.ts",
     "test:phase4-http": "node --conditions=react-server --import tsx scripts/test-phase4-http.ts",
+    "test:phase5-db": "node --conditions=react-server --import tsx scripts/test-phase5-db.ts",
+    "test:phase5": "npm run test && npx prisma validate && npm run build && npm run test:phase5-db && npm run lint",
     "test:phase4": "npm run test && npm run test:phase4-db && npm run build && npm run test:phase4-http && npx prisma validate && npm run lint"
   },
   "dependencies": {

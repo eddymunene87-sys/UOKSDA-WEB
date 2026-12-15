@@ -3,7 +3,7 @@ import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 
-import { userRepository } from "@/server/repositories/user.repository";
+import { prisma } from "@/lib/db/prisma";
 import { sessionRepository } from "@/server/repositories/session.repository";
 import { AppError } from "@/server/errors/app-error";
 
@@ -30,33 +30,57 @@ export const sessionService = {
     metadata: {
       ipAddress?: string | null;
       userAgent?: string | null;
-    } = {}
+    } = {},
+    options: { expectedPasswordHash?: string } = {}
   ) {
-    const user = await userRepository.findById(userId);
-
-    if (!user) {
-      throw new AppError("User not found.", 404, "USER_NOT_FOUND");
-    }
-
-    if (user.status !== "ACTIVE") {
-      throw new AppError(
-        "This user account is not active.",
-        403,
-        "USER_NOT_ACTIVE"
-      );
-    }
-
     const token = randomBytes(32).toString("hex");
     const tokenHash = hashToken(token);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
-    const session = await sessionRepository.create({
-      tokenHash,
-      userId,
-      expiresAt,
-      ipAddress: metadata.ipAddress,
-      userAgent: metadata.userAgent,
+    const session = await prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<
+        Array<{ id: string; passwordHash: string; status: string }>
+      >`
+        SELECT "id", "passwordHash", "status"
+        FROM "User"
+        WHERE "id" = ${userId}
+        FOR UPDATE
+      `;
+      const user = users[0];
+
+      if (!user) {
+        throw new AppError("User not found.", 404, "USER_NOT_FOUND");
+      }
+
+      if (user.status !== "ACTIVE") {
+        throw new AppError(
+          "This user account is not active.",
+          403,
+          "USER_NOT_ACTIVE"
+        );
+      }
+
+      if (
+        options.expectedPasswordHash !== undefined &&
+        user.passwordHash !== options.expectedPasswordHash
+      ) {
+        throw new AppError(
+          "The account password changed during sign-in. Please try again.",
+          401,
+          "CREDENTIALS_CHANGED_DURING_LOGIN"
+        );
+      }
+
+      return tx.session.create({
+        data: {
+          tokenHash,
+          userId,
+          expiresAt,
+          ipAddress: metadata.ipAddress ?? null,
+          userAgent: metadata.userAgent ?? null,
+        },
+      });
     });
 
     return {

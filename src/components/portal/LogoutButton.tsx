@@ -4,7 +4,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export default function LogoutButton() {
+type LogoutButtonProps = {
+  variant?: "dark" | "light";
+};
+
+export default function LogoutButton({
+  variant = "light",
+}: LogoutButtonProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -35,19 +41,29 @@ export default function LogoutButton() {
     }
   }
 
+  const buttonStyle =
+    variant === "dark"
+      ? "border border-white/40 text-white hover:bg-white hover:text-[#243B5A]"
+      : "bg-[#243B5A] text-white hover:bg-[#D99B16]";
+
   return (
     <div className="flex flex-col items-start gap-2">
       <button
         type="button"
         onClick={handleLogout}
         disabled={loading}
-        className="rounded-lg border border-white/40 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white hover:text-[#243B5A] disabled:cursor-not-allowed disabled:opacity-60"
+        className={`rounded-lg px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${buttonStyle}`}
       >
         {loading ? "Logging out..." : "Logout"}
       </button>
 
       {error && (
-        <p role="alert" className="text-sm text-red-200">
+        <p
+          role="alert"
+          className={`text-sm ${
+            variant === "dark" ? "text-red-200" : "text-red-600"
+          }`}
+        >
           {error}
         </p>
       )}
