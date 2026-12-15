@@ -80,12 +80,11 @@ export async function POST(request: Request) {
       user: result.user,
     });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Login failed.";
+    console.error("Login failed:", error);
 
     return Response.json(
-      { success: false, message },
-      { status: 401 }
+      { success: false, message: "Unable to process login request." },
+      { status: 500 }
     );
   }
 }

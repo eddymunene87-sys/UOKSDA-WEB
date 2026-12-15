@@ -64,10 +64,7 @@ export async function POST(
     return Response.json(
       {
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to confirm handover. Please try again.",
+        message: "Unable to confirm handover. Please try again.",
       },
       { status: 409 }
     );

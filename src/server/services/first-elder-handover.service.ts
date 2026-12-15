@@ -20,6 +20,7 @@ export async function initiateFirstElderHandover(
   input: InitiateHandoverInput
 ) {
   return prisma.$transaction(async (tx) => {
+    const now = new Date();
     const regime = await tx.churchRegime.findUnique({
       where: { id: input.regimeId },
       include: {
@@ -63,6 +64,8 @@ export async function initiateFirstElderHandover(
       !isFirstElder(incoming.positionTitle, incoming.scope) ||
       incoming.status !== "PENDING" ||
       incoming.user.status !== "ACTIVE" ||
+      incoming.startsAt > now ||
+      incoming.termEndsAt < now ||
       incoming.userId === outgoing.userId
     ) {
       throw new Error(
@@ -152,6 +155,7 @@ export async function confirmFirstElderHandover(
 
     const outgoing = handover.outgoingAppointment;
     const incoming = handover.incomingAppointment;
+    const now = new Date();
 
     if (
       !isFirstElder(outgoing.positionTitle, outgoing.scope) ||
@@ -166,6 +170,8 @@ export async function confirmFirstElderHandover(
       !isFirstElder(incoming.positionTitle, incoming.scope) ||
       incoming.status !== "PENDING" ||
       incoming.user.status !== "ACTIVE" ||
+      incoming.startsAt > now ||
+      incoming.termEndsAt < now ||
       incoming.userId === outgoing.userId
     ) {
       throw new Error("The incoming First Elder appointment is no longer valid.");
@@ -174,8 +180,6 @@ export async function confirmFirstElderHandover(
     if (handover.regime.status !== "TRANSITION_ELIGIBLE") {
       throw new Error("The regime is not ready for handover confirmation.");
     }
-
-    const now = new Date();
 
     const handoverUpdate = await tx.firstElderHandover.updateMany({
       where: {
@@ -212,6 +216,8 @@ export async function confirmFirstElderHandover(
       where: {
         id: incoming.id,
         status: "PENDING",
+        startsAt: { lte: now },
+        termEndsAt: { gte: now },
       },
       data: {
         status: "ACTIVE",

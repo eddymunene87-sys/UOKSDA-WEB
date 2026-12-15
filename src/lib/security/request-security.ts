@@ -1,5 +1,3 @@
-import "server-only";
-
 export function isSameOriginRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
 
@@ -8,10 +6,15 @@ export function isSameOriginRequest(request: Request): boolean {
   }
 
   try {
-    const requestOrigin = new URL(request.url).origin;
-    const suppliedOrigin = new URL(origin).origin;
+    const parsedRequestOrigin = new URL(request.url);
+    const parsedSuppliedOrigin = new URL(origin);
+    const allowedProtocols = ["http:", "https:"];
 
-    return suppliedOrigin === requestOrigin;
+    return (
+      allowedProtocols.includes(parsedRequestOrigin.protocol) &&
+      allowedProtocols.includes(parsedSuppliedOrigin.protocol) &&
+      parsedSuppliedOrigin.origin === parsedRequestOrigin.origin
+    );
   } catch {
     return false;
   }

@@ -17,6 +17,13 @@ export type StorageUploadResult = {
 export type StorageDownloadOptions = {
   expiresInSeconds?: number;
   downloadFileName?: string;
+  documentId: string;
+  versionId: string;
+};
+
+export type StorageDownloadObject = {
+  body: ReadableStream<Uint8Array>;
+  contentLength?: number;
 };
 
 export interface StorageProvider {
@@ -32,8 +39,10 @@ export interface StorageProvider {
    */
   createDownloadUrl(
     storageKey: string,
-    options?: StorageDownloadOptions
+    options: StorageDownloadOptions
   ): Promise<string>;
+
+  downloadObject(storageKey: string): Promise<StorageDownloadObject>;
 
   /**
    * Delete an object from storage.

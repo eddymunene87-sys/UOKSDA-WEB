@@ -80,10 +80,7 @@ export async function POST(request: Request) {
     return Response.json(
       {
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to initiate handover. Please try again.",
+        message: "Unable to initiate handover. Please try again.",
       },
       { status: 409 }
     );

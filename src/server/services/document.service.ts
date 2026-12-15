@@ -18,6 +18,7 @@ import { documentRepository } from "@/server/repositories/document.repository";
 import { userRepository } from "@/server/repositories/user.repository";
 import { auditLogRepository } from "@/server/repositories/audit-log.repository";
 import { AppError } from "@/server/errors/app-error";
+import { getStorageProvider } from "@/server/storage/storage-provider.factory";
 
 type DocumentActor = {
   id: string;
@@ -623,6 +624,48 @@ export const documentService = {
     }
 
     return accessRank[grant.accessLevel] >= accessRank[requiredLevel];
+  },
+
+  async createDownloadUrl(
+    documentId: string,
+    actor: DocumentActor
+  ): Promise<string> {
+    const canDownload = await this.canAccessDocument(
+      documentId,
+      actor,
+      DocumentAccessLevel.DOWNLOAD
+    );
+
+    if (!canDownload) {
+      throw new AppError(
+        "You are not authorized to download this document.",
+        403,
+        "DOCUMENT_DOWNLOAD_FORBIDDEN"
+      );
+    }
+
+    const document = await documentRepository.findById(documentId);
+
+    if (
+      !document ||
+      !document.currentVersion ||
+      document.currentVersion.status !== DocumentVersionStatus.ACTIVE
+    ) {
+      throw new AppError(
+        "The active document version was not found.",
+        404,
+        "ACTIVE_DOCUMENT_VERSION_NOT_FOUND"
+      );
+    }
+
+    return getStorageProvider().createDownloadUrl(
+      document.currentVersion.storageKey,
+      {
+        documentId: document.id,
+        versionId: document.currentVersion.id,
+        downloadFileName: document.currentVersion.originalFileName,
+      }
+    );
   },
 
   async updateMetadata(

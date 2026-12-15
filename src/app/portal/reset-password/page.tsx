@@ -15,9 +15,11 @@ export default function ResetPasswordPage() {
   const [completed, setCompleted] = useState(false);
 
   useEffect(() => {
-    const urlToken = new URLSearchParams(window.location.search).get("token");
-    setToken(urlToken ?? "");
-    setTokenChecked(true);
+    queueMicrotask(() => {
+      const urlToken = new URLSearchParams(window.location.search).get("token");
+      setToken(urlToken ?? "");
+      setTokenChecked(true);
+    });
   }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

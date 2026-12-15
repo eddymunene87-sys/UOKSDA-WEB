@@ -118,15 +118,19 @@ export async function authorizePortalAccess(
 
     if (
       appointment.regime &&
-      !["ACTIVE", "GRACE_PERIOD"].includes(appointment.regime.status)
+      !["ACTIVE", "GRACE_PERIOD", "COMPLETED"].includes(
+        appointment.regime.status
+      )
     ) {
       return false;
     }
 
     const effectiveEnd =
-      appointment.regime?.gracePeriodEndsAt ??
-      appointment.gracePeriodEndsAt ??
-      appointment.termEndsAt;
+      appointment.regime?.status === "COMPLETED"
+        ? appointment.termEndsAt
+        : appointment.regime?.gracePeriodEndsAt ??
+          appointment.gracePeriodEndsAt ??
+          appointment.termEndsAt;
 
     return now <= effectiveEnd;
   });
@@ -161,7 +165,7 @@ export async function authorizePortalAccess(
 
   if (transitionAppointment) {
     return {
-      allowed: false,
+      allowed: true,
       isSystemAdministrator: false,
       transitionOnly: true,
       appointments: [toAuthorizedAppointment(transitionAppointment)],
